@@ -1,0 +1,62 @@
+﻿# Dependencies
+node_modules
+
+# Build
+out
+dist
+dist-ssr
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Local env / editor
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Large archives (not needed for deploy)
+*.zip
+cook-skill-bench-netlify.zip
+cook-skill-bench-source.zip
+
+# Vibe Forge completion marker (local)
+.vibeforge/
+
+# Legacy duplicated technique media (served from public/media/)
+src/assets/*.mp4
+src/assets/*.png
+src/assets/*.jpg
+src/assets/*.jpeg
+public/videos/
+
+# Scratch / agent temp
+scripts/transform-dexie.mjs
+scripts/patch-store.mjs
+scripts/patch-layout-progress.mjs
+scripts/write-index-css.mjs
+scripts/write-tests.cjs
+scripts/fix-seed-test.cjs
+scripts/fix-name-sync.cjs
+scripts/write-sync-test.cjs
+scripts/verify-phase-a.cjs
+
+# Agent / MCP tool cache (not app source)
+mcps/
+.goal-plan/
+.grok/
+
+# Accidental root image copies
+/*.png
+/*.jpg
