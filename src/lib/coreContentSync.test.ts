@@ -74,7 +74,8 @@ describe('getCoreContentSyncUpdate (load-time CORE seed sync)', () => {
     for (const core of CORE_TECHNIQUES) {
       const patch = getCoreContentSyncUpdate(core);
       expect(patch.name).toBe(core.name);
-      expect(patch.name.length).toBeGreaterThan(0);
+      expect(patch.name).toBeDefined();
+      expect(patch.name!.length).toBeGreaterThan(0);
     }
   });
 });

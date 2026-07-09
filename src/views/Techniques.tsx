@@ -502,6 +502,7 @@ export const Techniques: React.FC = () => {
                         name={selectedNode.name} 
                         video={selectedNode.video}
                         instructions={selectedNode.instructions}
+                        cues={selectedNode.cues}
                       />
                     ) : (
                       <img 
@@ -516,6 +517,32 @@ export const Techniques: React.FC = () => {
                 {/* Description */}
                 <p className="text-xs text-kitchen-brown/70 leading-relaxed italic">
                   {selectedNode.description}
+                    {(selectedNode.equipment?.length || selectedNode.failureModes?.length || selectedNode.safetyNotes?.length) ? (
+                      <div className="mt-3 space-y-2 text-[11px] text-kitchen-brown/75">
+                        {selectedNode.equipment && selectedNode.equipment.length > 0 && (
+                          <div>
+                            <span className="font-black uppercase text-[9px] text-kitchen-brown/40 tracking-wider">Equipment</span>
+                            <p>{selectedNode.equipment.join(' · ')}</p>
+                          </div>
+                        )}
+                        {selectedNode.failureModes && selectedNode.failureModes.length > 0 && (
+                          <div>
+                            <span className="font-black uppercase text-[9px] text-kitchen-brown/40 tracking-wider">Common failures</span>
+                            <ul className="list-disc pl-4 space-y-0.5">
+                              {selectedNode.failureModes.map((f, i) => <li key={i}>{f}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                        {selectedNode.safetyNotes && selectedNode.safetyNotes.length > 0 && (
+                          <div>
+                            <span className="font-black uppercase text-[9px] text-kitchen-terracotta tracking-wider">Safety</span>
+                            <ul className="list-disc pl-4 space-y-0.5">
+                              {selectedNode.safetyNotes.map((f, i) => <li key={i}>{f}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
                 </p>
 
                 {/* Mastery Level */}
@@ -889,6 +916,7 @@ export const Techniques: React.FC = () => {
                     name={activeVideoTech.name} 
                     instructions={activeVideoTech.instructions}
                     video={activeVideoTech.video}
+                    cues={activeVideoTech.cues}
                     heightClass="h-64 sm:h-80"
                   />
                 </div>

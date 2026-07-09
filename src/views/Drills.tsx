@@ -20,12 +20,15 @@ export const Drills: React.FC = () => {
   const { 
     techniques, 
     recipes,
+    schedules,
     activeDrill, 
     startDrill, 
     updateDrillNotes, 
     completeDrill, 
     cancelDrill,
     toggleMilestone,
+    addSchedule,
+    removeSchedule,
     isLoading 
   } = useSkillStore();
 
@@ -44,6 +47,11 @@ export const Drills: React.FC = () => {
   const [isGuideOpen, setIsGuideOpen] = useState(true);
   const [checkedFocus, setCheckedFocus] = useState<Record<string, boolean>>({});
   const [showMotion, setShowMotion] = useState(false);
+  const [rubricSetup, setRubricSetup] = useState(4);
+  const [rubricExecution, setRubricExecution] = useState(4);
+  const [rubricFinish, setRubricFinish] = useState(4);
+  const [scheduleDate, setScheduleDate] = useState('');
+  const [scheduleTime, setScheduleTime] = useState('18:00');
 
   // Reset checklist and motion loop when active drill changes
   useEffect(() => {
@@ -92,10 +100,30 @@ export const Drills: React.FC = () => {
   };
 
   const handleSave = async () => {
-    await completeDrill(rating, finalNotes);
+    const techForSave = activeDrill
+      ? techniques.find((t) => t.id === activeDrill.techniqueId)
+      : null;
+    const focusKeys = Object.keys(checkedFocus);
+    const focusTotal = techForSave?.focusPoints?.length ?? focusKeys.length;
+    const focusCompleted = Object.values(checkedFocus).filter(Boolean).length;
+    const checklistPct = focusTotal > 0 ? focusCompleted / focusTotal : 1;
+    const rubric = { setup: rubricSetup, execution: rubricExecution, finish: rubricFinish };
+    const avgRubric = Math.round((rubricSetup + rubricExecution + rubricFinish) / 3);
+    await completeDrill(avgRubric || rating, finalNotes, rubric, checklistPct);
     setRating(5);
     setFinalNotes('');
+    setRubricSetup(4);
+    setRubricExecution(4);
+    setRubricFinish(4);
     navigate('/logbook');
+  };
+
+  const handleSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTechId || !scheduleDate) return;
+    const plannedAt = new Date(`${scheduleDate}T${scheduleTime || '12:00'}`).getTime();
+    await addSchedule(selectedTechId, plannedAt, durationMin, mode);
+    setScheduleDate('');
   };
 
   // Resolve active technique info
@@ -268,6 +296,42 @@ export const Drills: React.FC = () => {
               <span>Start {mode === 'timed' ? 'Practice Timer' : 'Recipe Tracker'}</span>
             </button>
           </form>
+          {/* Schedule for later */}
+          <div className="bg-cream/50 border border-kitchen-brown/10 p-6 rounded-3xl space-y-4 shadow-sm">
+            <div>
+              <h3 className="text-sm font-black text-kitchen-brown">Schedule for later</h3>
+              <p className="text-[10px] text-kitchen-brown/50">Plan a deliberate practice block on your calendar.</p>
+            </div>
+            <form onSubmit={handleSchedule} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div className="space-y-1">
+                <label className="text-[9px] uppercase font-bold text-kitchen-brown/50">Date</label>
+                <input type="date" required value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)}
+                  className="w-full px-3 py-2 bg-cream border border-kitchen-brown/15 rounded-xl text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[9px] uppercase font-bold text-kitchen-brown/50">Time</label>
+                <input type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)}
+                  className="w-full px-3 py-2 bg-cream border border-kitchen-brown/15 rounded-xl text-xs" />
+              </div>
+              <button type="submit" className="py-2.5 bg-kitchen-sage text-cream text-xs font-bold rounded-xl cursor-pointer">
+                Add to schedule
+              </button>
+            </form>
+            {schedules.filter(s => !s.completed).length > 0 && (
+              <ul className="space-y-1.5 border-t border-kitchen-brown/5 pt-3">
+                {schedules.filter(s => !s.completed).slice(0, 5).map(s => {
+                  const tech = techniques.find(t => t.id === s.techniqueId);
+                  return (
+                    <li key={s.id} className="flex items-center justify-between text-[11px] text-kitchen-brown/70">
+                      <span>{tech?.name} · {new Date(s.plannedAt).toLocaleString()}</span>
+                      <button type="button" onClick={() => removeSchedule(s.id)} className="text-red-500 text-[10px] font-bold cursor-pointer">Remove</button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
         </div>
       ) : (
         // ---------------- ACTIVE TIMED PRACTICE SCREEN ----------------
@@ -448,6 +512,7 @@ export const Drills: React.FC = () => {
                                       name={activeTechObj.name} 
                                       instructions={activeTechObj.instructions}
                                       video={activeTechObj.video}
+                                      cues={activeTechObj.cues}
                                     />
                                   ) : (
                                     <img 
@@ -509,10 +574,30 @@ export const Drills: React.FC = () => {
                       </p>
                     </div>
 
+                    {/* Rubric */}
+                    <div className="space-y-2">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-kitchen-brown/40 block">
+                        Rubric (Setup / Execution / Finish)
+                      </span>
+                      {[
+                        { label: 'Setup', v: rubricSetup, set: setRubricSetup },
+                        { label: 'Execution', v: rubricExecution, set: setRubricExecution },
+                        { label: 'Finish', v: rubricFinish, set: setRubricFinish },
+                      ].map((row) => (
+                        <div key={row.label} className="flex items-center gap-2">
+                          <span className="text-[10px] font-bold w-20 text-kitchen-brown/60">{row.label}</span>
+                          <input type="range" min={1} max={5} step={1} value={row.v}
+                            onChange={(e) => row.set(Number(e.target.value))}
+                            className="flex-1 accent-kitchen-terracotta" />
+                          <span className="text-xs font-black text-kitchen-terracotta w-6">{row.v}</span>
+                        </div>
+                      ))}
+                    </div>
+
                     {/* Star Rating Grid */}
                     <div className="space-y-1">
                       <span className="text-[10px] uppercase font-bold tracking-wider text-kitchen-brown/40 block">
-                        Rating (1 - 5 Stars)
+                        Overall feel (1 - 5)
                       </span>
                       <div className="flex items-center gap-2 py-2">
                         {[1, 2, 3, 4, 5].map((star) => {

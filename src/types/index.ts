@@ -1,16 +1,31 @@
+export interface MediaCue {
+  /** Seconds from start of video/loop */
+  t: number;
+  label: string;
+}
+
 export interface Technique {
   id: string;
   name: string;
   category: string;
-  mastery: number; // 0 - 100
-  prerequisites: string[]; // IDs of other techniques
+  mastery: number;
+  prerequisites: string[];
   createdAt: number;
   description: string;
   instructions: string[];
   focusPoints: string[];
   image?: string;
   video?: string;
-  cuisine: string; // e.g. "French", "Japanese", "Italian", "Global"
+  cuisine: string;
+  cues?: MediaCue[];
+  failureModes?: string[];
+  equipment?: string[];
+  safetyNotes?: string[];
+  nextReviewAt?: number;
+  intervalDays?: number;
+  easeFactor?: number;
+  repetitions?: number;
+  lastPracticedAt?: number;
 }
 
 export interface CapstoneRecipe {
@@ -24,22 +39,55 @@ export interface CapstoneRecipe {
   xpReward: number;
   description: string;
   milestones: string[];
+  estimatedMin?: number;
+}
+
+export interface SessionRubric {
+  setup: number;
+  execution: number;
+  finish: number;
 }
 
 export interface PracticeSession {
   id: string;
   techniqueId: string;
   durationMin: number;
-  rating: number; // 1 - 5
+  rating: number;
   notes: string;
   startedAt: number;
   completedAt: number;
-  practiceType: 'timed' | 'untimed'; // Timed countdown vs long-running milestone tracker
+  practiceType: 'timed' | 'untimed';
   xpEarned: number;
+  rubric?: SessionRubric;
+  focusCompleted?: number;
+  focusTotal?: number;
+  checklistPct?: number;
+}
+
+export interface ScheduledDrill {
+  id: string;
+  techniqueId: string;
+  plannedAt: number;
+  durationMin: number;
+  mode: 'timed' | 'untimed';
+  completed: boolean;
+  createdAt: number;
+  notes?: string;
 }
 
 export interface UserPreferences {
   theme: 'light' | 'dark';
   soundEnabled: boolean;
   lastActiveView: string;
+}
+
+export interface FullBackup {
+  version: 1;
+  exportedAt: number;
+  techniques: Technique[];
+  sessions: PracticeSession[];
+  recipes: CapstoneRecipe[];
+  schedules: ScheduledDrill[];
+  xp: number;
+  preferences: UserPreferences;
 }

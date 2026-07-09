@@ -7,7 +7,9 @@ import {
   ChevronRight, 
   Sparkles, 
   ArrowRight,
-  BookOpen
+  BookOpen,
+  CalendarClock,
+  ListChecks,
 } from 'lucide-react';
 import { useSkillStore, getChefLevelInfo } from '../store/useSkillStore';
 import { calculateStreak } from '../lib/utils';
@@ -19,11 +21,13 @@ export const Dashboard: React.FC = () => {
   const { 
     techniques, 
     sessions, 
-    recipes, 
+    recipes,
+    schedules,
     xp, 
     levelUpOccurred, 
     dismissLevelUp, 
-    isLoading 
+    isLoading,
+    getDueTechniques,
   } = useSkillStore();
 
   // Unlocked recipes challenges
@@ -182,6 +186,91 @@ export const Dashboard: React.FC = () => {
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-kitchen-brown/30 animate-pulse" />
+        </div>
+      </div>
+
+      
+      {/* Due for review + upcoming schedule */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-cream/50 border border-kitchen-brown/10 p-5 rounded-2xl shadow-sm">
+          <div className="flex items-center gap-2 mb-3">
+            <ListChecks className="w-4 h-4 text-kitchen-terracotta" />
+            <h3 className="text-xs font-extrabold uppercase text-kitchen-brown/40 tracking-wider">
+              Due for Review
+            </h3>
+          </div>
+          {(() => {
+            const due = getDueTechniques().slice(0, 5);
+            if (due.length === 0) {
+              return (
+                <p className="text-xs text-kitchen-brown/50">
+                  Nothing due — complete a drill to start your spaced review queue.
+                </p>
+              );
+            }
+            return (
+              <div className="space-y-2">
+                {due.map((tech) => (
+                  <button
+                    key={tech.id}
+                    type="button"
+                    onClick={() => navigate(`/drills?techId=${tech.id}`)}
+                    className="w-full text-left p-3 rounded-xl border border-kitchen-brown/10 bg-cream/70 hover:border-kitchen-terracotta/30 transition-all flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[9px] font-bold uppercase text-kitchen-brown/40 block">{tech.category}</span>
+                      <span className="text-xs font-bold text-kitchen-brown truncate block">{tech.name}</span>
+                    </div>
+                    <span className="text-[10px] font-black text-kitchen-terracotta shrink-0">
+                      {tech.mastery === 0 && !tech.lastPracticedAt ? 'New' : 'Due'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+
+        <div className="bg-cream/50 border border-kitchen-brown/10 p-5 rounded-2xl shadow-sm">
+          <div className="flex items-center gap-2 mb-3">
+            <CalendarClock className="w-4 h-4 text-kitchen-sage" />
+            <h3 className="text-xs font-extrabold uppercase text-kitchen-brown/40 tracking-wider">
+              Scheduled Practice
+            </h3>
+          </div>
+          {(() => {
+            const upcoming = schedules
+              .filter((s) => !s.completed)
+              .sort((a, b) => a.plannedAt - b.plannedAt)
+              .slice(0, 5);
+            if (upcoming.length === 0) {
+              return (
+                <p className="text-xs text-kitchen-brown/50">
+                  No scheduled drills. Plan one from the Drills page.
+                </p>
+              );
+            }
+            return (
+              <div className="space-y-2">
+                {upcoming.map((s) => {
+                  const tech = techniques.find((t) => t.id === s.techniqueId);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => navigate(`/drills?techId=${s.techniqueId}`)}
+                      className="w-full text-left p-3 rounded-xl border border-kitchen-brown/10 bg-cream/70 hover:border-kitchen-sage/40 transition-all cursor-pointer"
+                    >
+                      <span className="text-xs font-bold text-kitchen-brown block">{tech?.name || 'Technique'}</span>
+                      <span className="text-[10px] text-kitchen-brown/50">
+                        {new Date(s.plannedAt).toLocaleString()} · {s.durationMin}m · {s.mode}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

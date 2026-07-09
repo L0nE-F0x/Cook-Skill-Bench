@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
-import type { Technique, PracticeSession, CapstoneRecipe } from '../types';
+import type { Technique, PracticeSession, CapstoneRecipe, ScheduledDrill } from '../types';
+import { enrichAll } from './enrichTechniques';
 
 /** Static media paths (public/). Relative for Vite base: './' */
 export function techniquePosterPath(id: string): string {
@@ -11,18 +12,7 @@ export function techniqueVideoPath(id: string): string {
 }
 
 /** Fields re-synced from code seeds into existing IndexedDB rows on every load. */
-export function getCoreContentSyncUpdate(core: Technique): Pick<
-  Technique,
-  | 'name'
-  | 'category'
-  | 'description'
-  | 'instructions'
-  | 'focusPoints'
-  | 'image'
-  | 'video'
-  | 'cuisine'
-  | 'prerequisites'
-> {
+export function getCoreContentSyncUpdate(core: Technique): Partial<Technique> {
   return {
     name: core.name,
     category: core.category,
@@ -33,13 +23,17 @@ export function getCoreContentSyncUpdate(core: Technique): Pick<
     video: core.video,
     cuisine: core.cuisine,
     prerequisites: core.prerequisites,
+    cues: core.cues,
+    failureModes: core.failureModes,
+    equipment: core.equipment,
+    safetyNotes: core.safetyNotes,
   };
 }
 
 
 
 
-export const CORE_TECHNIQUES: Technique[] = [
+const CORE_TECHNIQUES_RAW: Technique[] = [
   { 
     id: 'knife-skills', 
     name: 'Knife Skills', 
@@ -318,6 +312,8 @@ export const CORE_TECHNIQUES: Technique[] = [
   }
 ];
 
+export const CORE_TECHNIQUES: Technique[] = enrichAll(CORE_TECHNIQUES_RAW);
+
 export const DEFAULT_CAPSTONE_RECIPES: CapstoneRecipe[] = [
   {
     id: 'sushi-roll',
@@ -531,6 +527,7 @@ export class CookSkillDatabase extends Dexie {
   techniques!: Table<Technique>;
   sessions!: Table<PracticeSession>;
   capstoneRecipes!: Table<CapstoneRecipe>;
+  schedules!: Table<ScheduledDrill>;
 
   constructor() {
     super('CookSkillDatabase');
@@ -538,6 +535,12 @@ export class CookSkillDatabase extends Dexie {
       techniques: 'id, name, category, mastery, createdAt, cuisine',
       sessions: 'id, techniqueId, completedAt, practiceType',
       capstoneRecipes: 'id, name, techniqueId, requiredMastery, isCompleted'
+    });
+    this.version(3).stores({
+      techniques: 'id, name, category, mastery, createdAt, cuisine, nextReviewAt',
+      sessions: 'id, techniqueId, completedAt, practiceType',
+      capstoneRecipes: 'id, name, techniqueId, requiredMastery, isCompleted',
+      schedules: 'id, techniqueId, plannedAt, completed'
     });
   }
 }

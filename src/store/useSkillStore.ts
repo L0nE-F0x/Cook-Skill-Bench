@@ -1,17 +1,20 @@
 import { create } from 'zustand';
 import { db, CORE_TECHNIQUES, DEFAULT_CAPSTONE_RECIPES, getCoreContentSyncUpdate } from '../db/dexie';
-import type { Technique, PracticeSession, UserPreferences, CapstoneRecipe } from '../types';
+import type { Technique, PracticeSession, UserPreferences, CapstoneRecipe, ScheduledDrill, FullBackup, SessionRubric } from '../types';
 import {
   type DrillState,
   loadActiveDrillFromStorage,
   saveActiveDrillToStorage,
   recomputeDrillFromWallClock,
 } from '../lib/drillState';
+import { calculateMasteryFromSessions, ratingToSrsQuality } from '../lib/mastery';
+import { updateSrsAfterReview, isDue } from '../lib/srs';
 
 interface SkillStore {
   techniques: Technique[];
   sessions: PracticeSession[];
   recipes: CapstoneRecipe[];
+  schedules: ScheduledDrill[];
   preferences: UserPreferences;
   activeDrill: DrillState | null;
   isLoading: boolean;
@@ -35,7 +38,13 @@ interface SkillStore {
   addSession: (session: Omit<PracticeSession, 'id'>) => Promise<void>;
 
   // Recipe actions
-  completeRecipe: (recipeId: string, rating: number, notes: string) => Promise<void>;
+  completeRecipe: (recipeId: string, rating: number, notes: string, rubric?: SessionRubric, checklistPct?: number) => Promise<void>;
+  addSchedule: (techniqueId: string, plannedAt: number, durationMin: number, mode?: 'timed' | 'untimed') => Promise<void>;
+  completeSchedule: (id: string) => Promise<void>;
+  removeSchedule: (id: string) => Promise<void>;
+  exportBackup: () => Promise<FullBackup>;
+  importBackup: (backup: FullBackup) => Promise<void>;
+  getDueTechniques: () => Technique[];
 
   // Database operations
   resetDatabase: () => Promise<void>;
@@ -50,7 +59,7 @@ interface SkillStore {
   resumeDrill: () => void;
   tickDrill: () => void;
   updateDrillNotes: (notes: string) => void;
-  completeDrill: (rating: number, finalNotes: string) => Promise<void>;
+  completeDrill: (rating: number, finalNotes: string, rubric?: SessionRubric, checklistPct?: number) => Promise<void>;
   cancelDrill: () => void;
   dismissLevelUp: () => void;
   finishActiveDrill: () => void;
@@ -96,14 +105,8 @@ export const getChefLevelInfo = (xp: number) => {
 };
 
 // Helper to calculate mastery
-const getMasteryScore = (techSessions: PracticeSession[]) => {
-  if (techSessions.length === 0) return 0;
-  const sorted = [...techSessions].sort((a, b) => b.completedAt - a.completedAt);
-  const last5 = sorted.slice(0, 5);
-  const sum = last5.reduce((acc, s) => acc + s.rating, 0);
-  const avg = sum / last5.length;
-  return Math.min(100, Math.round(avg * 20));
-};
+const getMasteryScore = (techSessions: PracticeSession[]) =>
+  calculateMasteryFromSessions(techSessions, 5);
 
 export const useSkillStore = create<SkillStore>((set, get) => {
   // Read default preferences from localStorage
@@ -134,6 +137,7 @@ export const useSkillStore = create<SkillStore>((set, get) => {
     techniques: [],
     sessions: [],
     recipes: [],
+    schedules: [],
     preferences: initialPrefs,
     activeDrill: bootDrill,
     isLoading: true,
@@ -149,6 +153,12 @@ export const useSkillStore = create<SkillStore>((set, get) => {
         let techs = await db.techniques.toArray();
         const sess = await db.sessions.toArray();
         let recipes = await db.capstoneRecipes.toArray();
+        let schedules: ScheduledDrill[] = [];
+        try {
+          schedules = await db.schedules.toArray();
+        } catch {
+          schedules = [];
+        }
 
         // Load XP from localStorage
         const savedXp = localStorage.getItem('cook_skill_chef_xp');
@@ -200,6 +210,7 @@ export const useSkillStore = create<SkillStore>((set, get) => {
           xp,
           isLoading: false,
           activeDrill: restoredDrill ?? get().activeDrill,
+          schedules,
         });
         if (restoredDrill) {
           saveActiveDrillToStorage(restoredDrill);
@@ -259,7 +270,7 @@ export const useSkillStore = create<SkillStore>((set, get) => {
       await get().loadData();
     },
 
-    completeRecipe: async (recipeId, rating, notes) => {
+    completeRecipe: async (recipeId, rating, notes, rubric, checklistPct) => {
       const state = get();
       const recipe = state.recipes.find(r => r.id === recipeId);
       if (!recipe) return;
@@ -268,18 +279,30 @@ export const useSkillStore = create<SkillStore>((set, get) => {
       await db.capstoneRecipes.update(recipeId, { isCompleted: true });
 
       // 2. Add session log for this technique
+      const pct = checklistPct != null ? checklistPct : 1;
       const newSession: Omit<PracticeSession, 'id'> = {
         techniqueId: recipe.techniqueId,
-        durationMin: 30, // Default estimated time for Capstone Recipes
+        durationMin: 30,
         rating,
         notes: notes.trim() || `Mastered Capstone Challenge Recipe: ${recipe.name}`,
         startedAt: Date.now() - 30 * 60 * 1000,
         completedAt: Date.now(),
         practiceType: 'untimed',
-        xpEarned: recipe.xpReward
+        xpEarned: recipe.xpReward,
+        rubric,
+        checklistPct: pct,
       };
-
       await state.addSession(newSession);
+      const quality = ratingToSrsQuality(rating, pct);
+      const tech = state.techniques.find(x => x.id === recipe.techniqueId);
+      const srs = updateSrsAfterReview(tech, quality, Date.now());
+      await db.techniques.update(recipe.techniqueId, {
+        nextReviewAt: srs.nextReviewAt,
+        intervalDays: srs.intervalDays,
+        easeFactor: srs.easeFactor,
+        repetitions: srs.repetitions,
+        lastPracticedAt: srs.lastPracticedAt,
+      });
 
       // 3. Update XP and Ranks
       const newXp = state.xp + recipe.xpReward;
@@ -307,6 +330,7 @@ export const useSkillStore = create<SkillStore>((set, get) => {
       await db.sessions.clear();
       await db.techniques.clear();
       await db.capstoneRecipes.clear();
+      try { await db.schedules.clear(); } catch { /* v2 DBs */ }
       
       await db.techniques.bulkAdd(CORE_TECHNIQUES);
       await db.capstoneRecipes.bulkAdd(DEFAULT_CAPSTONE_RECIPES);
@@ -432,14 +456,14 @@ export const useSkillStore = create<SkillStore>((set, get) => {
       });
     },
 
-    completeDrill: async (rating, finalNotes) => {
+    completeDrill: async (rating, finalNotes, rubric, checklistPct) => {
       const state = get();
       const { activeDrill, xp } = state;
       if (!activeDrill) return;
 
       // If this was a Capstone Recipe, execute its custom completion routine
       if (activeDrill.recipeId) {
-        await state.completeRecipe(activeDrill.recipeId, rating, finalNotes);
+        await state.completeRecipe(activeDrill.recipeId, rating, finalNotes, rubric, checklistPct);
         return;
       }
 
@@ -464,6 +488,8 @@ export const useSkillStore = create<SkillStore>((set, get) => {
       }
 
       // Add to session logs
+      const focusTotal = state.techniques.find(x => x.id === techniqueId)?.focusPoints?.length ?? 0;
+      const pct = checklistPct != null ? checklistPct : 1;
       await get().addSession({
         techniqueId,
         durationMin: calculatedDuration,
@@ -473,6 +499,22 @@ export const useSkillStore = create<SkillStore>((set, get) => {
         completedAt,
         practiceType: activeDrill.mode,
         xpEarned,
+        rubric,
+        checklistPct: pct,
+        focusTotal,
+        focusCompleted: Math.round(pct * focusTotal),
+      });
+
+      // SRS update on technique
+      const quality = ratingToSrsQuality(rating, pct);
+      const tech = state.techniques.find(x => x.id === techniqueId);
+      const srs = updateSrsAfterReview(tech, quality, completedAt);
+      await db.techniques.update(techniqueId, {
+        nextReviewAt: srs.nextReviewAt,
+        intervalDays: srs.intervalDays,
+        easeFactor: srs.easeFactor,
+        repetitions: srs.repetitions,
+        lastPracticedAt: srs.lastPracticedAt,
       });
 
       // Update XP & level
@@ -516,6 +558,88 @@ export const useSkillStore = create<SkillStore>((set, get) => {
 
     dismissLevelUp: () => {
       set({ levelUpOccurred: null });
-    }
+    },
+
+    addSchedule: async (techniqueId, plannedAt, durationMin, mode = 'timed') => {
+      const item: ScheduledDrill = {
+        id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        techniqueId,
+        plannedAt,
+        durationMin,
+        mode,
+        completed: false,
+        createdAt: Date.now(),
+      };
+      await db.schedules.add(item);
+      const schedules = await db.schedules.toArray();
+      set({ schedules });
+    },
+
+    completeSchedule: async (id) => {
+      await db.schedules.update(id, { completed: true });
+      const schedules = await db.schedules.toArray();
+      set({ schedules });
+    },
+
+    removeSchedule: async (id) => {
+      await db.schedules.delete(id);
+      const schedules = await db.schedules.toArray();
+      set({ schedules });
+    },
+
+    getDueTechniques: () => {
+      const { techniques } = get();
+      const now = Date.now();
+      return techniques
+        .filter((tech) =>
+          isDue(tech.nextReviewAt, now, !tech.lastPracticedAt && tech.mastery === 0)
+        )
+        .sort((a, b) => (a.nextReviewAt ?? 0) - (b.nextReviewAt ?? 0));
+    },
+
+    exportBackup: async () => {
+      const state = get();
+      const backup: FullBackup = {
+        version: 1,
+        exportedAt: Date.now(),
+        techniques: await db.techniques.toArray(),
+        sessions: await db.sessions.toArray(),
+        recipes: await db.capstoneRecipes.toArray(),
+        schedules: await db.schedules.toArray(),
+        xp: state.xp,
+        preferences: state.preferences,
+      };
+      return backup;
+    },
+
+    importBackup: async (backup) => {
+      if (!backup || backup.version !== 1) throw new Error('Unsupported backup version');
+      await db.transaction(
+        'rw',
+        db.techniques,
+        db.sessions,
+        db.capstoneRecipes,
+        db.schedules,
+        async () => {
+          await db.techniques.clear();
+          await db.sessions.clear();
+          await db.capstoneRecipes.clear();
+          await db.schedules.clear();
+          if (backup.techniques?.length) await db.techniques.bulkAdd(backup.techniques);
+          if (backup.sessions?.length) await db.sessions.bulkAdd(backup.sessions);
+          if (backup.recipes?.length) await db.capstoneRecipes.bulkAdd(backup.recipes);
+          if (backup.schedules?.length) await db.schedules.bulkAdd(backup.schedules);
+        }
+      );
+      if (typeof backup.xp === 'number') {
+        localStorage.setItem('cook_skill_chef_xp', String(backup.xp));
+      }
+      if (backup.preferences) {
+        localStorage.setItem('cook_skill_prefs', JSON.stringify(backup.preferences));
+        get().setPreferences(backup.preferences);
+      }
+      await get().loadData();
+    },
+
   };
 });
