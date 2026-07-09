@@ -1,5 +1,5 @@
-﻿# Netlify — Cook Skill Bench
-# Build: Vite → ./out with base: './' (relative asset paths)
+# Netlify - Cook Skill Bench
+# Build: Vite to ./out with base './' (relative asset paths)
 
 [build]
   command = "npm run build"
@@ -8,8 +8,6 @@
 [build.environment]
   NODE_VERSION = "22"
 
-# SPA-ish hash router: no redirects required for client routes.
-# Keep 404 fallback to index for direct asset safety if needed.
 [[headers]]
   for = "/media/*"
   [headers.values]
