@@ -1,11 +1,9 @@
-/* Cook Skill Bench — minimal offline shell cache */
-const CACHE = 'cook-skill-bench-v1';
-const PRECACHE = ['./', './index.html', './manifest.webmanifest', './favicon.svg'];
+/* Cook Skill Bench SW — network-first for app shell so deploys are not sticky */
+const CACHE = 'cook-skill-bench-v3';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
-  );
+  // Activate immediately on new deploy
+  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -16,21 +14,71 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function isAppShell(url) {
+  const path = url.pathname;
+  return (
+    path.endsWith('.html') ||
+    path.endsWith('/') ||
+    path.endsWith('/sw.js') ||
+    path.endsWith('manifest.webmanifest')
+  );
+}
+
+function isHashedAsset(url) {
+  return url.pathname.includes('/assets/');
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          if (res.ok && (req.url.includes('/assets/') || req.url.includes('/media/') || req.url.includes('/fonts/'))) {
-            caches.open(CACHE).then((cache) => cache.put(req, copy));
-          }
-          return res;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // App shell + navigations: always try network first (prevents stale chunk maps)
+  if (req.mode === 'navigate' || isAppShell(url)) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => res)
+        .catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
+
+  // Hashed build assets: cache-first is safe (filename changes each deploy)
+  if (isHashedAsset(url)) {
+    event.respondWith(
+      caches.open(CACHE).then((cache) =>
+        cache.match(req).then((cached) => {
+          if (cached) return cached;
+          return fetch(req).then((res) => {
+            if (res.ok) cache.put(req, res.clone());
+            return res;
+          });
         })
-        .catch(() => cached);
-      return cached || network;
-    })
+      )
+    );
+    return;
+  }
+
+  // Media / fonts: stale-while-revalidate
+  if (url.pathname.includes('/media/') || url.pathname.includes('/fonts/')) {
+    event.respondWith(
+      caches.open(CACHE).then((cache) =>
+        cache.match(req).then((cached) => {
+          const network = fetch(req).then((res) => {
+            if (res.ok) cache.put(req, res.clone());
+            return res;
+          });
+          return cached || network;
+        })
+      )
+    );
+    return;
+  }
+
+  // Default: network with cache fallback
+  event.respondWith(
+    fetch(req).catch(() => caches.match(req))
   );
 });
